@@ -205,6 +205,16 @@ main,.showtime main{padding:12px 0 16px}.top{width:36px;min-width:36px;height:36
 #resultList{min-height:0}
 #roster span{overflow-wrap:anywhere}
 @media(max-width:425px){.compact #stats{gap:7px!important}.compact .counter+.counter{padding-left:7px}}
+
+#form{gap:15px}
+#soundOptions{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--edge)}
+#soundOptions .line{gap:10px;flex-wrap:wrap}
+#soundOptions .switch{font-size:14px;min-height:36px}
+#listen{min-height:36px;min-width:118px;color:var(--accent);background:var(--soft);font-weight:750;padding:6px 12px;font-size:14px;border-radius:30px}
+#listen:hover{background:var(--hover)}
+#listen[aria-pressed=true]{background:var(--accent);color:var(--paper)}
+@media(max-width:465px){#soundOptions .switch{width:100%;justify-content:space-between;flex-direction:row-reverse}
+#soundOptions .line{gap:5px}#form{gap:12px}#setup{padding:18px}}
 </style>
 </head>
 <body>
@@ -288,6 +298,14 @@ main,.showtime main{padding:12px 0 16px}.top{width:36px;min-width:36px;height:36
 <p class="small" id="poolInfo" role="status"></p>
 <div class="field"><span class="label">Время перемешивания шаров</span>
 <div class="options" id="times"><button type="button" value="2">2 сек.</button><button type="button" value="4">4 сек.</button><button type="button" value="7">7 сек.</button></div></div>
+<div id="soundOptions">
+<div class="line"><span class="label">Звук розыгрыша</span><button type="button" id="listen" aria-pressed="false">Прослушать</button></div>
+<div class="line">
+<label class="switch"><input type="checkbox" id="music">Музыка</label>
+<label class="switch"><input type="checkbox" id="drums">Барабанная дробь</label>
+</div>
+<p id="soundNote" class="small" hidden></p>
+</div>
 <p class="small">В каждом раунде номера разные. Если включено «Без повторов», исключаются все предыдущие победители мероприятия, даже при смене группы.</p>
 <button type="submit" class="primary" id="apply">Применить</button>
 </form>
@@ -310,7 +328,7 @@ main,.showtime main{padding:12px 0 16px}.top{width:36px;min-width:36px;height:36
 const $=id=>document.getElementById(id), all=sel=>Array.from(document.querySelectorAll(sel));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const key='faberlic.lototron.v1:'+location.pathname;
-const initial={mode:'range',from:'1',to:'100',list:'',seconds:4,count:'3',group:'',unique:true,sound:true,rounds:[],show:false};
+const initial={mode:'range',from:'1',to:'100',list:'',seconds:4,count:'3',group:'',unique:true,sound:true,music:true,drums:true,rounds:[],show:false};
 let s={...initial},busy=false,wide=false,locked=false,mode,seconds,values=[],pad=0;
 function warn(msg){$('warning').textContent=msg;$('warning').hidden=!msg}
 function persist(){
@@ -559,7 +577,7 @@ function scene(){
   let xx=x,yy=y,rr=r,tilt=0;
   if(flight){
    const b=flight[i];
-   if(!b.hide){b.hide=true;b.start=project(b);if(n<=10)ding(480+i*36,.14)}
+   if(!b.hide){b.hide=true;b.start=project(b);if(n<=10)ding([523.25,659.25,784,880,1046.5][i%5],.18)}
    const [sx,sy,sr]=b.start,k=ease(u),arch=Math.sin(pi*u);
    xx=(CX+R*sx)*(1-k)+x*k;
    yy=Math.max(r*.62,(CY+R*sy)*(1-k)+y*k-arch*R*.87);
@@ -680,7 +698,7 @@ $('unique').onchange=e=>{s.unique=e.target.checked;render();persist()};
 for(const b of all('#counts button'))b.onclick=()=>{s.count=b.textContent;$('custom').value='';change()};
 $('custom').oninput=e=>{s.count=e.target.value.trim();change()};
 $('custom').onblur=()=>{if(all('#counts button').some(b=>b.textContent===s.count)){$('custom').value='';updateButtons()}};
-function draft(){return {mode,from:$('from').value.trim(),to:$('to').value.trim(),list:$('list').value.trim(),seconds}}
+function draft(){return {mode,from:$('from').value.trim(),to:$('to').value.trim(),list:$('list').value.trim(),seconds,music:$('music').checked,drums:$('drums').checked}}
 function review(){
  $('bounds').hidden=mode!=='range';$('listBlock').hidden=mode!=='list';
  for(const b of all('#modes button'))b.setAttribute('aria-pressed',b.value===mode);
@@ -694,13 +712,16 @@ function review(){
 $('poolButton').onclick=$('settingsButton').onclick=()=>{
  if(busy)return;
  mode=s.mode;seconds=s.seconds;
+ $('music').checked=s.music;$('drums').checked=s.drums;
+ $('listen').disabled=!s.sound;$('soundNote').hidden=s.sound;
+ $('soundNote').textContent=s.sound?'':'Звук выключен. Включите его кнопкой с динамиком вверху страницы.';
  for(const field of ['from','to','list'])$(field).value=s[field];
  review();$('setup').showModal();
  const target=mode==='range'?$('to'):$('list');target.focus();target.select()
 };
 for(const b of all('#modes button'))b.onclick=()=>{mode=b.value;review()};
-for(const b of all('#times button'))b.onclick=()=>{seconds=+b.value;review()};
-$('form').oninput=review;
+for(const b of all('#times button'))b.onclick=()=>{stopAudio();seconds=+b.value;review()};
+$('form').oninput=e=>{if(e.target.matches('#music,#drums'))stopAudio();review()};
 $('form').onsubmit=e=>{
  e.preventDefault();if($('apply').disabled||busy||locked)return;
  const next=draft(),altered=['from','to','list','mode'].some(k=>next[k]!==s[k]);
@@ -742,32 +763,156 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('resize',layout);document.fonts.ready.then(layout);
 
-let ctx;
+let ctx,kit,playing,previewEnd,rollEnd,roundStarted,roundLength;
 function soundView(){
  $('mute').setAttribute('aria-pressed',s.sound);$('mute').title=s.sound?'Выключить звук':'Включить звук'
 }
-function audioStart(){
- if(!s.sound)return;
- try{
- ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
- ctx.resume().catch(()=>{})
- }catch{}
-}
-$('mute').onclick=()=>{s.sound=!s.sound;soundView();persist();if(s.sound){audioStart();ding(750,.2)}};
-function ding(hz,length,drum=false){
- if(!ctx||!s.sound||ctx.state!=='running')return;
- try{
- const now=ctx.currentTime,g=ctx.createGain();g.connect(ctx.destination);g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(drum?.11:.085,now+.005);g.gain.exponentialRampToValueAtTime(.0001,now+length);
- const osc=ctx.createOscillator();osc.frequency.value=hz;
- if(drum){
-  osc.frequency.exponentialRampToValueAtTime(72,now+.055);
-  const noise=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.055),ctx.sampleRate),a=noise.getChannelData(0);
-  for(let i=0;i<a.length;i++)a[i]=(Math.random()-.5)*.7;
-  const src=ctx.createBufferSource();src.buffer=noise;src.connect(g);src.start()
+// Каждый звук создаётся на устройстве. Семплы переиспользуются между раундами.
+function instruments(ac){
+ const rate=ac.sampleRate,tau=Math.PI*2;
+ function sample(length,fn){
+  const buf=ac.createBuffer(1,Math.ceil(length*rate),rate),out=buf.getChannelData(0);
+  for(let i=0;i<out.length;i++){const t=i/rate;out[i]=fn(t)*Math.min(1,(length-t)*100)}
+  return buf
  }
- osc.connect(g);osc.start();osc.stop(now+length+.01)
- }catch{}
+ const piano=sample(2.4,t=>{
+  const a=tau*261.626*t;
+  return (1-Math.exp(-t*260))*Math.exp(-2.35*t)*(.65*Math.sin(a)+.18*Math.sin(a*1.003)+.16*Math.sin(a*2.003)*Math.exp(-2*t)+.15*Math.sin(a*3.995)*Math.exp(-9*t)+.08*Math.sin(a*6.98)*Math.exp(-15*t))
+ });
+ const pad=sample(3,t=>{
+  const a=tau*261.626*t;
+  return (.32*Math.sin(a)+.26*Math.sin(a*.994)+.21*Math.sin(a*1.007)+.09*Math.sin(2*a))*Math.min(1,t*9)*Math.exp(-.46*t)
+ });
+ const bass=sample(1.6,t=>{
+  const a=tau*110*t;
+  return Math.min(1,t*125)*Math.exp(-2.3*t)*(.65*Math.sin(a)+.23*Math.sin(2*a)+.095*Math.sin(3*a))
+ });
+ const snare=Array.from({length:6},(_,i)=>{
+  let lo=0,hi=0,wire=0;
+  const f=185+i*3;
+  return sample(.26,t=>{
+   const n=Math.random()*2-1;
+   lo+=(n-lo)*(1-Math.exp(-tau*1100/rate));
+   hi+=(n-hi)*(1-Math.exp(-tau*8300/rate));
+   wire=.68*wire+(hi-lo)*.63;
+   const a=tau*(f*t+.63*(1-Math.exp(-t*103)));
+   const skin=.45*Math.sin(a)*Math.exp(-36*t)+.21*Math.sin(1.63*a)*Math.exp(-52*t);
+   const buzz=(hi-lo+.68*wire)*Math.exp(-24*t)*(.88+.12*Math.sin(t*270+i));
+   return Math.min(1,t*2800)*(skin+buzz)
+  })
+ });
+ let avg=0;
+ const crash=sample(1.55,t=>{
+  const x=Math.random()*2-1;avg+=(x-avg)*(1-Math.exp(-tau*5300/rate));
+  return (x-avg)*Math.exp(-3.6*t)*Math.min(1,t*115)
+ });
+ return {piano,pad,bass,snare,crash}
 }
+function makeBus(ac){
+ const bus=ac.createGain(),room=ac.createDelay(),wet=ac.createGain();
+ room.delayTime.value=.097;wet.gain.value=.13;
+ bus.connect(ac.destination);bus.connect(room);room.connect(wet);wet.connect(ac.destination);
+ return {bus,wet}
+}
+function stopAudio(){
+ clearTimeout(previewEnd);clearTimeout(rollEnd);
+ $('listen').textContent='Прослушать';$('listen').setAttribute('aria-pressed','false');
+ if(!playing)return;
+ const old=playing;playing=null;
+ const now=ctx.currentTime;
+ for(const node of [old.bus,old.wet])node.gain.setTargetAtTime(0,now,.006);
+ setTimeout(()=>{old.bus.disconnect();old.wet.disconnect()},55)
+}
+function audioStart(){
+ stopAudio();
+ if(!s.sound)return false;
+ try{
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  if(ctx.state!=='running')ctx.resume().catch(()=>{});
+  kit=kit||instruments(ctx);
+  playing=makeBus(ctx);
+  return true
+ }catch{return false}
+}
+function playSample(ac,bus,buf,at,level,speed=1,gate=0){
+ const src=ac.createBufferSource(),env=ac.createGain();
+ src.buffer=buf;src.playbackRate.value=speed;env.gain.value=level;
+ src.connect(env);env.connect(bus);src.start(at);
+ if(gate>0){
+  const fade=Math.min(gate*.32,.16);
+  env.gain.setValueAtTime(level,at+gate-fade);env.gain.linearRampToValueAtTime(0,at+gate);src.stop(at+gate+.002)
+ }
+}
+// Оригинальная тема. Последний такт ведёт к аккорду в момент объявления номеров.
+function score(ac,bus,k,start,len,music,drums,offset=0){
+ const note=(buf,pitch,at,gain,duration,base=60)=>{
+  if(at<offset-.001)return;
+  playSample(ac,bus,buf,start+Math.max(0,at-offset),gain,2**((pitch-base)/12),duration)
+ };
+ if(music&&len>=1){
+  const chords=[
+   [41,[57,60,64,67],[69,72,76,79]],
+   [40,[55,59,62,67],[76,74,71,67]],
+   [38,[57,60,65,69],[65,69,72,76]],
+   [43,[55,60,62,65],[74,79,77,74]]
+  ];
+  const bars=Math.round(len),beat=len/bars;
+  for(let i=0;i<bars;i++){
+   const [root,harmony,tune]=chords[(i+4-bars%4)%4],at=i*beat;
+   note(k.bass,root,at,.205,beat,45);
+   note(k.bass,root+12,at+beat*.52,.082,beat*.44,45);
+   harmony.forEach((m,j)=>note(k.pad,m,at+j*.009,.084,beat+.025));
+   tune.forEach((m,j)=>note(k.piano,m,at+j*beat/4,[.166,.085,.14,.092][j],Math.min(.74,len-at-j*beat/4)))
+  }
+ }
+ if(drums){
+  let i=0;
+  for(let at=.008;at<len-.078;){
+   const u=at/len,accent=i%4===0?1.13:i%2?.81:.97;
+   const level=(.068+.34*u**1.55)*accent*(.95+.05*Math.sin(1.7*i));
+   if(at>=offset)playSample(ac,bus,k.snare[i%6],start+at-offset,level,1+.023*Math.sin(i*2),Math.min(.22,len-at));
+   at+=(.037+.066*(1-u)**2)*[1.03,.96,1.02,.99][i++%4]
+  }
+ }
+}
+function finale(ac,bus,k,at,music,drums){
+ if(drums){
+  playSample(ac,bus,k.snare[1],at,.36,.96);playSample(ac,bus,k.crash,at,.20)
+ }
+ if(music){
+  playSample(ac,bus,k.bass,at,.23,65.406/110);
+  [55,60,64,67,74].forEach((m,i)=>playSample(ac,bus,k.pad,at+.012*i,.10,2**((m-60)/12),1.48))
+ }
+ [72,76,79,84].forEach((m,i)=>playSample(ac,bus,k.piano,at+i*.089,.205,2**((m-60)/12)))
+}
+function ding(hz,length){
+ if(!playing||!s.sound)return;
+ try{playSample(ctx,playing.bus,kit.piano,ctx.currentTime,.095,hz/261.626,length)}catch{}
+}
+function startTrack(len,music,drums,offset=0){
+ if(!audioStart())return false;
+ try{score(ctx,playing.bus,kit,ctx.currentTime+.012,len,music,drums,offset);return true}
+ catch{stopAudio();return false}
+}
+function finishTrack(music,drums){
+ if(!playing||!s.sound)return;
+ try{finale(ctx,playing.bus,kit,ctx.currentTime,music,drums);applaud()}catch{}
+}
+$('mute').onclick=()=>{
+ s.sound=!s.sound;soundView();persist();
+ if(!s.sound)stopAudio();
+ else if(busy)startTrack(roundLength,s.music,s.drums,(performance.now()-roundStarted)/1000);
+ else if(audioStart())ding(784,.32)
+};
+$('listen').onclick=()=>{
+ if($('listen').getAttribute('aria-pressed')==='true'){stopAudio();return}
+ const music=$('music').checked,drums=$('drums').checked;
+ if(!startTrack(seconds,music,drums)){$('soundNote').hidden=false;$('soundNote').textContent='Звук недоступен в этом браузере.';return}
+ $('listen').textContent='Остановить';$('listen').setAttribute('aria-pressed','true');
+ rollEnd=setTimeout(()=>finishTrack(music,drums),seconds*1000+40);
+ previewEnd=setTimeout(stopAudio,seconds*1000+2450)
+};
+$('setup').addEventListener('close',()=>{if(!busy)stopAudio()});
 let anim;
 function celebrate(){
  if(reduced.matches)return;
@@ -808,7 +953,7 @@ function applaud(){
   }
   const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),level=ctx.createGain();
   filter.type='lowpass';filter.frequency.value=4200;level.gain.value=.45;src.buffer=buffer;
-  src.connect(filter);filter.connect(level);level.connect(ctx.destination);src.start()
+  src.connect(filter);filter.connect(level);level.connect(playing.bus);src.start()
  }catch{}
 }
 function spin(){
@@ -820,17 +965,16 @@ function spin(){
  $('deck').inert=true;$('rosterButton').disabled=$('settingsButton').disabled=$('historyButton').disabled=$('go').disabled=$('lever').disabled=true;
  $('heading').textContent='Розыгрыш призов';$('goText').textContent='Выбираем…';
  $('info').textContent='Раунд '+s.rounds.length;$('announce').textContent='Шары перемешиваются';
- document.body.classList.add('rolling');audioStart();
+ document.body.classList.add('rolling');
  const total=reduced.matches?350:s.seconds*1000;
+ roundLength=total/1000;
+ startTrack(roundLength,s.music,s.drums);
+ roundStarted=performance.now();
  if(!reduced.matches)mixBalls(numbers,total);
- const start=performance.now();let timer;
- function beat(){const ratio=(performance.now()-start)/total;if(!busy||ratio>=1)return;ding(170+ratio*75,.105,true);timer=setTimeout(beat,130-79*ratio)}
- if(!reduced.matches)beat();
  setTimeout(()=>{
-  cancelAnimationFrame(animID);clearTimeout(timer);busy=false;document.body.classList.remove('rolling');
+  cancelAnimationFrame(animID);busy=false;document.body.classList.remove('rolling');
   $('deck').inert=locked;$('rosterButton').disabled=$('settingsButton').disabled=$('historyButton').disabled=false;
-  document.body.classList.add('revealList');render();document.body.classList.remove('revealList');celebrate();applaud();
-  [523.25,659.25,783.99,1046.5].forEach((hz,i)=>setTimeout(()=>ding(hz,.56),i*85));
+  document.body.classList.add('revealList');render();document.body.classList.remove('revealList');finishTrack(s.music,s.drums);celebrate();
  },total+40)
 }
 $('go').onclick=$('lever').onclick=spin;
